@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: promo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-promo}
+      POSTGRES_DB: promo
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U promo"]
+      interval: 3s
+      retries: 20
+
+  worker:
+    build: ./worker
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://promo:${POSTGRES_PASSWORD:-promo}@db:5432/promo
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql://promo:${POSTGRES_PASSWORD:-promo}@db:5432/promo
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      WORKER_URL: http://worker:8090
+      WORKER_TOKEN: ${WORKER_TOKEN}
+      CORS_ORIGIN: http://localhost:4200
+    ports: ["3000:3000"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  admin:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm start"
+    environment:
+      API_URL: http://api:3000
+    ports: ["4200:4200"]
+    volumes:
+      - ./admin:/app
+      - admin_node_modules:/app/node_modules
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  admin_node_modules:
